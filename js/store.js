@@ -26,6 +26,7 @@
       essays: {},         // "sid:eid": { text, self }
       streak: { last: null, count: 0, best: 0 },
       activity: {},       // "YYYY-MM-DD": count
+      today: { date: null, cards: 0, quiz: 0, concepts: 0 }, // 오늘의 학습 플랜 진행량
       settings: { theme: "dark" }
     };
   }
@@ -71,12 +72,55 @@
     save();
   }
 
+  // ---------- 오늘의 학습 플랜 진행량 ----------
+  function ensureToday() {
+    var t = todayStr();
+    if (!state.today || state.today.date !== t) state.today = { date: t, cards: 0, quiz: 0, concepts: 0 };
+  }
+  function todayStats() {
+    ensureToday();
+    return { cards: state.today.cards, quiz: state.today.quiz, concepts: state.today.concepts };
+  }
+
+  // ---------- 시험 D-day ----------
+  function getExamDate() { return (state.settings && state.settings.examDate) || null; }
+  function setExamDate(d) {
+    state.settings = state.settings || {};
+    state.settings.examDate = d || null;
+    saveNow();
+  }
+  function daysToExam() {
+    var d = getExamDate();
+    if (!d) return null;
+    var diff = Math.ceil((new Date(d + "T00:00:00").getTime() - startOfToday()) / 86400000);
+    return diff;
+  }
+
+  // ---------- 복습 예보 (앞으로 N일간 만기 카드 수) ----------
+  function dueForecast(subjectsArr, days) {
+    var counts = [];
+    for (var i = 0; i < days; i++) counts.push(0);
+    var t0 = startOfToday();
+    subjectsArr.forEach(function (s) {
+      s.flashcards.forEach(function (f) {
+        var c = getCard(s.id, f.id);
+        if (!c) return; // 새 카드는 일정에 없음
+        var off = Math.max(0, Math.round((c.due - t0) / 86400000));
+        if (off < days) counts[off]++;
+      });
+    });
+    return counts;
+  }
+
   // ---------- 개념 학습 ----------
   function conceptKey(sid, cid) { return sid + ":" + cid; }
   function isStudied(sid, cid) { return !!state.studied[conceptKey(sid, cid)]; }
   function setStudied(sid, cid, v) {
     var k = conceptKey(sid, cid);
-    if (v) { state.studied[k] = true; touchActivity(); }
+    if (v) {
+      if (!state.studied[k]) { ensureToday(); state.today.concepts += 1; }
+      state.studied[k] = true; touchActivity();
+    }
     else delete state.studied[k];
     save();
   }
@@ -130,6 +174,7 @@
     c.lastQ = quality;
     c.due = startOfToday() + c.interval * 86400000;
     state.srs[k] = c;
+    ensureToday(); state.today.cards += 1;
     touchActivity();
     save();
     return c;
@@ -149,6 +194,7 @@
   function recordQuiz(sid, qid, correct) {
     var q = state.quiz[sid] || { attempted: 0, correct: 0 };
     q.attempted += 1;
+    ensureToday(); state.today.quiz += 1;
     if (correct) q.correct += 1;
     state.quiz[sid] = q;
     var wk = sid + ":" + qid;
@@ -240,6 +286,8 @@
     recordQuiz: recordQuiz, quizStat: quizStat, wrongList: wrongList, isWrong: isWrong, clearWrong: clearWrong,
     getEssay: getEssay, saveEssayText: saveEssayText, setEssaySelf: setEssaySelf,
     getTheme: getTheme, setTheme: setTheme,
+    todayStats: todayStats, getExamDate: getExamDate, setExamDate: setExamDate, daysToExam: daysToExam,
+    dueForecast: dueForecast,
     overall: overall, touchActivity: touchActivity,
     resetAll: resetAll, exportData: exportData, importData: importData
   };

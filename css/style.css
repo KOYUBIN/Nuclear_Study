@@ -408,3 +408,56 @@ mark { background: color-mix(in srgb, var(--gold) 45%, transparent); color: inhe
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+/* ---------- 오늘의 학습 플랜 ---------- */
+.plan-card { margin-bottom: 22px; }
+.plan-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.plan-pace { margin: 8px 0 0; color: var(--text-dim); font-size: 13.5px; }
+.plan-pace b { color: var(--accent); }
+.plan-list { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+.plan-item {
+  display: flex; align-items: center; gap: 14px; padding: 12px 14px;
+  background: var(--bg-inset); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  color: var(--text); text-decoration: none; transition: all 0.15s;
+}
+.plan-item:hover { border-color: var(--border-strong); text-decoration: none; transform: translateX(2px); }
+.plan-item.done { opacity: 0.75; }
+.plan-item.done .pi-label { text-decoration: line-through; color: var(--text-dim); }
+.pi-ic { font-size: 20px; }
+.pi-body { flex: 1; min-width: 0; }
+.pi-label { display: block; font-weight: 600; font-size: 14.5px; margin-bottom: 5px; }
+.pi-progress { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: var(--text-dim); }
+.pi-progress .progress { flex: 1; max-width: 220px; height: 6px; }
+.pi-cta { font-size: 13px; font-weight: 700; color: var(--accent); white-space: nowrap; }
+.plan-item.done .pi-cta { color: var(--good); }
+
+/* ---------- 복습 예보 (7일 미니 차트) ---------- */
+.fc-bars { display: flex; gap: 8px; align-items: flex-end; padding: 4px 2px; }
+.fc-col { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 30px; }
+.fc-n { font-size: 11px; color: var(--text-dim); font-weight: 700; height: 14px; }
+.fc-bar { width: 20px; border-radius: 4px 4px 0 0; background: color-mix(in srgb, var(--accent-2) 45%, var(--bg-elev-2)); }
+.fc-bar.now { background: var(--accent); }
+.fc-d { font-size: 10.5px; color: var(--text-faint); }
+
+/* ---------- 활동 히트맵 ---------- */
+.hm { display: grid; grid-auto-flow: column; grid-template-rows: repeat(7, 13px); gap: 3px; width: max-content; }
+.hm i { width: 13px; height: 13px; border-radius: 3px; border: 1px solid var(--border); background: var(--bg-inset); }
+.hm i.pad { visibility: hidden; }
+.hm i.l1 { background: color-mix(in srgb, var(--accent) 25%, var(--bg-inset)); }
+.hm i.l2 { background: color-mix(in srgb, var(--accent) 50%, var(--bg-inset)); }
+.hm i.l3 { background: color-mix(in srgb, var(--accent) 75%, var(--bg-inset)); }
+.hm i.l4 { background: var(--accent); border-color: var(--accent); }
+.hm-legend { display: flex; align-items: center; gap: 4px; margin-top: 10px; font-size: 11.5px; color: var(--text-faint); }
+.hm-legend i { width: 11px; height: 11px; border-radius: 3px; border: 1px solid var(--border); background: var(--bg-inset); display: inline-block; }
+.hm-legend i.l1 { background: color-mix(in srgb, var(--accent) 25%, var(--bg-inset)); }
+.hm-legend i.l2 { background: color-mix(in srgb, var(--accent) 50%, var(--bg-inset)); }
+.hm-legend i.l3 { background: color-mix(in srgb, var(--accent) 75%, var(--bg-inset)); }
+.hm-legend i.l4 { background: var(--accent); border-color: var(--accent); }
+
+/* ---------- 키보드 단축키 힌트 ---------- */
+.kbd-hint { text-align: center; margin-top: 12px; font-size: 12px; color: var(--text-faint); }
+.kbd-hint kbd {
+  display: inline-block; padding: 1px 6px; border-radius: 5px; font-family: var(--mono); font-size: 11px;
+  background: var(--bg-elev-2); border: 1px solid var(--border-strong); border-bottom-width: 2px; color: var(--text-dim);
+}
+@media (max-width: 700px) { .kbd-hint { display: none; } }

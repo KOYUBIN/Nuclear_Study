@@ -29,6 +29,85 @@
   }
   function impRank(v) { return v === "상" ? 0 : v === "하" ? 2 : 1; }
 
+  // 키보드 단축키: rootEl이 DOM에서 사라지면 스스로 해제
+  function bindKeys(rootEl, handler) {
+    function h(e) {
+      if (!document.body.contains(rootEl)) { document.removeEventListener("keydown", h); return; }
+      var tag = ((e.target && e.target.tagName) || "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || e.metaKey || e.ctrlKey || e.altKey) return;
+      handler(e);
+    }
+    document.addEventListener("keydown", h);
+  }
+
+  // 개념과 키워드가 겹치는 관련 문제 찾기 (이해 확인용)
+  function relatedQuiz(s, c, n) {
+    var toks = [];
+    [c.title].concat(c.keywords || []).forEach(function (k) {
+      String(k).split(/[\s·,()\/]+/).forEach(function (t) {
+        t = t.replace(/[^가-힣A-Za-z0-9]/g, "");
+        if (t.length >= 2) toks.push(t.toLowerCase());
+      });
+    });
+    var scored = s.quiz.map(function (q) {
+      var hay = (q.question + " " + (q.keyPoint || "")).toLowerCase();
+      var score = 0;
+      toks.forEach(function (t) { if (hay.indexOf(t) >= 0) score++; });
+      return { q: q, score: score };
+    }).filter(function (x) { return x.score > 0; });
+    scored.sort(function (a, b) { return b.score - a.score; });
+    return scored.slice(0, n).map(function (x) { return x.q; });
+  }
+
+  // 개념 페이지용 미니 확인 문제 (풀면 통계·오답노트에 반영)
+  function miniQuiz(s, q) {
+    var card = el("div", { class: "card", style: "margin-bottom:10px" });
+    card.appendChild(box('<div style="font-weight:600;margin-bottom:10px">' + impBadge(q.importance) + ' ' + esc(q.question) + '</div>'));
+    var choices = UI.shuffle(q.choices.map(function (t, idx) { return { t: t, correct: idx === q.answer }; }));
+    var ans = 0; choices.forEach(function (c, i) { if (c.correct) ans = i; });
+    var cw = el("div", { class: "choices" });
+    var locked = false;
+    choices.forEach(function (c, idx) {
+      var b = el("button", { class: "choice" });
+      b.innerHTML = '<span class="mk">' + "ABCD"[idx] + '</span><span>' + esc(c.t) + '</span>';
+      b.addEventListener("click", function () {
+        if (locked) return; locked = true;
+        var right = idx === ans;
+        Store.recordQuiz(s.id, q.id, right);
+        Array.prototype.forEach.call(cw.children, function (ch, ci) {
+          ch.disabled = true;
+          if (ci === ans) ch.classList.add("correct");
+          else if (ci === idx) ch.classList.add("wrong");
+        });
+        var exp = el("div", { class: "explain" });
+        exp.innerHTML = '<div class="verdict ' + (right ? "ok" : "no") + '">' + (right ? "✓ 정답" : "✗ 오답 · 정답: " + "ABCD"[ans]) + '</div>' +
+          '<div class="markdown" style="font-size:14px">' + MDr(q.explanation) + '</div>' +
+          (q.keyPoint ? '<div class="key-point">💡 <b>핵심</b> ' + esc(q.keyPoint) + '</div>' : '');
+        card.appendChild(exp);
+      });
+      cw.appendChild(b);
+    });
+    card.appendChild(cw);
+    return card;
+  }
+
+  // 활동 히트맵 (최근 days일)
+  function heatmapHtml(activity, days) {
+    var t0 = new Date(); t0.setHours(0, 0, 0, 0);
+    var cells = [];
+    var start = new Date(t0.getTime() - (days - 1) * 86400000);
+    for (var k = 0; k < start.getDay(); k++) cells.push('<i class="pad"></i>');
+    for (var d = 0; d < days; d++) {
+      var dt = new Date(start.getTime() + d * 86400000);
+      var key = dt.getFullYear() + "-" + (dt.getMonth() + 1 < 10 ? "0" : "") + (dt.getMonth() + 1) + "-" + (dt.getDate() < 10 ? "0" : "") + dt.getDate();
+      var n = activity[key] || 0;
+      var lv = n === 0 ? 0 : n < 5 ? 1 : n < 15 ? 2 : n < 30 ? 3 : 4;
+      cells.push('<i class="l' + lv + '" title="' + key + ' · 활동 ' + n + '회"></i>');
+    }
+    return '<div class="hm">' + cells.join("") + '</div>' +
+      '<div class="hm-legend">적음 <i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i> 많음</div>';
+  }
+
   function starBtn(kind, sid, id, cls) {
     var on = Store.isBookmarked(kind, sid, id);
     var b = el("button", { class: "icon-btn " + (cls || ""), title: on ? "북마크 해제" : "북마크", "aria-label": "북마크" }, on ? "★" : "☆");
@@ -74,6 +153,50 @@
 
     var streakTxt = o.streak.count > 0 ? o.streak.count + "일 연속" : "오늘 시작해요";
 
+    // ----- 오늘의 학습 플랜 -----
+    var t = Store.todayStats();
+    var cardGoal = t.cards + o.due;           // 이미 한 것 + 남은 만기
+    var conceptGoal = Math.max(3, t.concepts);
+    var quizGoal = Math.max(10, t.quiz);
+    var dday = Store.daysToExam();
+    var remainingConcepts = o.tot.concepts - o.done.concepts;
+
+    function planRow(ic, label, done, goal, href, cta) {
+      var complete = goal > 0 && done >= goal;
+      var pct = goal > 0 ? Math.min(100, Math.round((done / goal) * 100)) : 100;
+      return '<a class="plan-item' + (complete ? ' done' : '') + '" href="' + href + '">' +
+        '<span class="pi-ic">' + (complete ? '✅' : ic) + '</span>' +
+        '<span class="pi-body"><span class="pi-label">' + label + '</span>' +
+        '<span class="pi-progress"><span class="progress"><span style="width:' + pct + '%"></span></span>' +
+        '<b>' + done + '</b>/' + goal + '</span></span>' +
+        '<span class="pi-cta">' + (complete ? '완료' : cta) + ' →</span></a>';
+    }
+
+    var ddayChip = dday != null
+      ? '<span class="chip accent" style="font-size:13px">📅 ' + (dday > 0 ? 'D-' + dday : dday === 0 ? 'D-Day!' : '시험일 지남') + '</span>'
+      : '';
+    var paceTxt = "";
+    if (dday != null && dday > 0 && remainingConcepts > 0) {
+      paceTxt = '시험까지 <b>' + dday + '일</b> · 하루 개념 <b>' + Math.ceil(remainingConcepts / dday) + '개</b> + 복습이면 완주할 수 있어요.';
+    } else if (dday == null) {
+      paceTxt = '시험일을 설정하면 남은 기간에 맞춰 하루 학습량을 계산해 드립니다.';
+    }
+
+    var planHtml =
+      '<div class="card plan-card">' +
+        '<div class="plan-head">' +
+          '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0;font-size:18px">🎯 오늘의 학습 플랜</h2>' + ddayChip + '</div>' +
+          '<button class="btn sm ghost" id="dday-set">📅 시험일 설정</button>' +
+        '</div>' +
+        (paceTxt ? '<p class="plan-pace">' + paceTxt + '</p>' : '') +
+        '<div class="plan-list">' +
+          planRow('🔁', '만기 카드 복습', t.cards, cardGoal, '#/flashcards/review', '복습') +
+          planRow('📚', '새 개념 학습', t.concepts, conceptGoal, '#/study', '학습') +
+          planRow('✏️', '문제 풀이', t.quiz, quizGoal, '#/quiz/weak', '풀기') +
+          (o.wrongCount ? planRow('❌', '오답 정리 (' + o.wrongCount + '문제 대기)', 0, o.wrongCount, '#/quiz/wrong', '재도전') : '') +
+        '</div>' +
+      '</div>';
+
     var html =
       '<div class="hero">' +
         '<h1>원자력기술사 합격까지, 혼자서도 충분합니다 ⚛️</h1>' +
@@ -81,10 +204,13 @@
         '모든 진도와 오답은 이 브라우저에 자동 저장됩니다.</p>' +
         '<div class="hero-actions">' +
           '<a class="btn primary" href="#/flashcards/review">🔁 오늘 복습 시작' + (o.due ? ' (' + o.due + ')' : '') + '</a>' +
+          '<a class="btn" href="#/quiz/weak">🎯 약점 보완</a>' +
           '<a class="btn" href="#/study">📚 개념 이어보기</a>' +
           '<a class="btn" href="#/quiz/random">🎲 랜덤 모의고사</a>' +
         '</div>' +
       '</div>' +
+
+      planHtml +
 
       '<div class="stat-grid">' +
         '<div class="stat"><span class="ic">📖</span><div class="k">학습한 개념</div>' +
@@ -114,7 +240,22 @@
         modeCard("#/search", "🔎", "통합 검색", "개념·문제·카드 전체 검색") +
       '</div>';
 
-    return box(html);
+    var node = box(html);
+    var db = node.querySelector("#dday-set");
+    if (db) db.addEventListener("click", function (e) {
+      e.preventDefault();
+      var cur = Store.getExamDate() || "";
+      var v = prompt("시험일을 입력하세요 (YYYY-MM-DD)\n비워두면 D-day 설정이 해제됩니다.", cur);
+      if (v === null) return;
+      v = v.trim();
+      if (v === "") { Store.setExamDate(null); UI.toast("D-day 설정을 해제했습니다"); }
+      else if (/^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v + "T00:00:00").getTime())) {
+        Store.setExamDate(v); UI.toast("시험일 저장: " + v);
+      } else { UI.toast("YYYY-MM-DD 형식으로 입력해 주세요"); return; }
+      location.hash = "#/"; // 대시보드 갱신
+      window.dispatchEvent(new HashChangeEvent("hashchange"));
+    });
+    return node;
   }
 
   function modeCard(href, ic, title, sub) {
@@ -214,6 +355,13 @@
     if (kw) article.appendChild(box('<div class="keywords pill-row">' + kw + '</div>'));
     article.appendChild(box('<div class="markdown">' + MDr(c.body) + '</div>'));
 
+    // 이해 확인 문제 (읽은 직후 능동 회상 — 학습효율의 핵심)
+    var rel = relatedQuiz(s, c, 2);
+    if (rel.length) {
+      article.appendChild(box('<div class="section-title" style="margin-top:26px">✅ 이해 확인 문제 <span style="font-weight:400;color:var(--text-faint)">— 방금 읽은 내용을 바로 떠올려 보세요</span></div>'));
+      rel.forEach(function (q) { article.appendChild(miniQuiz(s, q)); });
+    }
+
     // 학습 완료 토글
     var doneWrap = el("div", { style: "margin-top:22px;display:flex;gap:10px;align-items:center;flex-wrap:wrap" });
     var doneBtn = el("button", { class: "btn" });
@@ -251,9 +399,23 @@
     var totalDue = 0;
     subs.forEach(function (s) { totalDue += Store.dueCountForSubject(s); });
 
+    // 7일 복습 예보
+    var fc = Store.dueForecast(subs, 7);
+    var fcMax = Math.max.apply(null, fc.concat([1]));
+    var dayNames = ["오늘", "내일", "+2일", "+3일", "+4일", "+5일", "+6일"];
+    var fcHtml = '<div class="fc-bars">' + fc.map(function (n, i) {
+      var h = Math.max(4, Math.round((n / fcMax) * 46));
+      return '<div class="fc-col" title="' + dayNames[i] + ' 복습 ' + n + '장">' +
+        '<span class="fc-n">' + (n || "") + '</span>' +
+        '<span class="fc-bar' + (i === 0 && n ? ' now' : '') + '" style="height:' + h + 'px"></span>' +
+        '<span class="fc-d">' + dayNames[i] + '</span></div>';
+    }).join("") + '</div>';
+
     var reviewCard = '<a class="mode-card" href="#/flashcards/review" style="grid-column:1/-1;border-color:var(--accent)">' +
-      '<div class="mc-ic">🔁</div><h3>오늘의 복습 (전체 과목)</h3>' +
-      '<p>복습 예정 카드 <b style="color:var(--accent)">' + totalDue + '</b>개 · 간격 반복(SM-2)으로 최적의 시점에 복습합니다.</p></a>';
+      '<div style="display:flex;gap:18px;align-items:center;justify-content:space-between;flex-wrap:wrap">' +
+      '<div><div class="mc-ic">🔁</div><h3>오늘의 복습 (전체 과목)</h3>' +
+      '<p>복습 예정 카드 <b style="color:var(--accent)">' + totalDue + '</b>개 · 간격 반복(SM-2)으로 최적의 시점에 복습합니다.</p></div>' +
+      fcHtml + '</div></a>';
 
     var decks = subs.map(function (s) {
       var due = Store.dueCountForSubject(s);
@@ -358,8 +520,26 @@
       sb.addEventListener("click", function () { i++; render(); });
       skip.appendChild(sb);
       stage.appendChild(skip);
+      stage.appendChild(box('<div class="kbd-hint"><kbd>Space</kbd> 뒤집기 · <kbd>1</kbd>~<kbd>4</kbd> 평가 · <kbd>S</kbd> 건너뛰기</div>'));
     }
     render();
+
+    // 키보드 단축키
+    bindKeys(stage, function (e) {
+      if (e.key === " " || e.key === "Enter") {
+        var fcEl = stage.querySelector(".flash-card");
+        if (fcEl) { e.preventDefault(); fcEl.click(); }
+      } else if (e.key >= "1" && e.key <= "4") {
+        var rr = stage.querySelector(".rate-row");
+        if (rr && rr.style.visibility !== "hidden") {
+          var b = rr.children[+e.key - 1];
+          if (b) b.click();
+        }
+      } else if (e.key === "s" || e.key === "S") {
+        var btns = stage.querySelectorAll(".btn.ghost.sm");
+        if (btns.length) btns[btns.length - 1].click();
+      }
+    });
     return wrap;
   }
 
@@ -371,9 +551,19 @@
 
     var coreN = 0;
     subs.forEach(function (s) { s.quiz.forEach(function (q) { if ((q.importance || "중") === "상") coreN++; }); });
+    // 약점 과목 파악 (정답률 낮은 순)
+    var weakInfo = subs.map(function (s) {
+      var q = Store.quizStat(s.id);
+      return { s: s, acc: q.attempted ? q.correct / q.attempted : null, att: q.attempted };
+    }).filter(function (x) { return x.acc != null; }).sort(function (a, b) { return a.acc - b.acc; });
+    var weakDesc = weakInfo.length
+      ? '지금 가장 약한 과목: <b>' + esc(weakInfo[0].s.title) + '</b> (' + Math.round(weakInfo[0].acc * 100) + '%)'
+      : '오답·약한 과목 문제를 자동으로 골라 출제';
+
     var modes = '<div class="mode-grid">' +
-      '<a class="mode-card" href="#/quiz/random"><div class="mc-ic">🎲</div><h3>랜덤 모의고사</h3><p>전체 과목에서 무작위 20문제</p></a>' +
+      '<a class="mode-card" href="#/quiz/weak" style="border-color:var(--accent)"><div class="mc-ic">🎯</div><h3>약점 보완 훈련</h3><p>' + weakDesc + '</p></a>' +
       '<a class="mode-card" href="#/quiz/core" style="border-color:var(--gold)"><div class="mc-ic">⭐</div><h3>핵심만 풀기 (★★★)</h3><p>필수 중요도 문제 ' + coreN + '개 집중 공략</p></a>' +
+      '<a class="mode-card" href="#/quiz/random"><div class="mc-ic">🎲</div><h3>랜덤 모의고사</h3><p>전체 과목에서 무작위 20문제</p></a>' +
       '<a class="mode-card" href="#/quiz/wrong" style="' + (wrongN ? 'border-color:var(--bad)' : '') + '"><div class="mc-ic">🔁</div><h3>오답 다시풀기</h3><p>틀린 문제 ' + wrongN + '개 재도전</p></a>' +
       '</div>';
 
@@ -407,6 +597,30 @@
       title = "핵심만 풀기 (★★★)";
       subjects().forEach(function (s) { s.quiz.forEach(function (q) { if ((q.importance || "중") === "상") pool.push({ s: s, q: q }); }); });
       pool = UI.shuffle(pool);
+    } else if (mode === "weak") {
+      title = "약점 보완 훈련";
+      // 1) 이전에 틀린 문제 전부 + 2) 정답률 낮은 3개 과목의 문제 → 20문항
+      var wrongSet = {};
+      Store.wrongList().forEach(function (key) { wrongSet[key] = 1; });
+      subjects().forEach(function (s) {
+        s.quiz.forEach(function (q) { if (wrongSet[s.id + ":" + q.id]) pool.push({ s: s, q: q }); });
+      });
+      var weakSubs = subjects().map(function (s) {
+        var st = Store.quizStat(s.id);
+        return { s: s, acc: st.attempted ? st.correct / st.attempted : null };
+      }).filter(function (x) { return x.acc != null; })
+        .sort(function (a, b) { return a.acc - b.acc; })
+        .slice(0, 3).map(function (x) { return x.s; });
+      var extra = [];
+      weakSubs.forEach(function (s) {
+        s.quiz.forEach(function (q) { if (!wrongSet[s.id + ":" + q.id]) extra.push({ s: s, q: q }); });
+      });
+      pool = UI.shuffle(pool).concat(UI.shuffle(extra));
+      if (!pool.length) { // 아직 기록이 없으면 전체에서 무작위
+        subjects().forEach(function (s) { s.quiz.forEach(function (q) { pool.push({ s: s, q: q }); }); });
+        pool = UI.shuffle(pool);
+      }
+      pool = pool.slice(0, 20);
     } else { // wrong
       title = "오답 다시풀기";
       Store.wrongList().forEach(function (key) {
@@ -483,6 +697,7 @@
         choicesWrap.appendChild(btn);
       });
       stage.appendChild(choicesWrap);
+      stage.appendChild(box('<div class="kbd-hint"><kbd>1</kbd>~<kbd>4</kbd> 보기 선택 · <kbd>Enter</kbd> 다음 문제</div>'));
     }
 
     function showResult() {
@@ -513,6 +728,18 @@
     }
 
     render();
+
+    // 키보드 단축키
+    bindKeys(stage, function (e) {
+      var idx = "1234".indexOf(e.key);
+      if (idx >= 0) {
+        var chs = stage.querySelectorAll(".choice");
+        if (chs[idx] && !chs[idx].disabled) { e.preventDefault(); chs[idx].click(); }
+      } else if (e.key === "Enter") {
+        var nb = stage.querySelector(".btn.primary.block");
+        if (nb) { e.preventDefault(); nb.click(); }
+      }
+    });
     return wrap;
   }
 
@@ -722,6 +949,8 @@
         '<div class="stat"><span class="ic">🔥</span><div class="k">연속 학습</div><div class="v">' + o.streak.count + '<small> 일</small></div>' +
           '<div class="sub">최고 ' + (o.streak.best || 0) + '일</div></div>' +
       '</div>' +
+      '<div class="section-title">📈 학습 히트맵 (최근 12주)</div>' +
+      '<div class="card" style="overflow-x:auto">' + heatmapHtml(o.activity, 84) + '</div>' +
       '<div class="section-title">❌ 오답노트 (' + wrongItems.length + ')</div>' + wrongHtml +
       '<div class="section-title">⭐ 북마크한 개념 (' + bms.length + ')</div>' + bmHtml +
       '<div class="section-title">⚙️ 데이터 관리</div>' +
