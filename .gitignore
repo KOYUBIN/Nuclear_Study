@@ -1,0 +1,12 @@
+# dependencies / build
+node_modules/
+.vercel/
+dist/
+.cache/
+
+# os / editor
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/
