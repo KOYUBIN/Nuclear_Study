@@ -36,6 +36,8 @@
         if (p[1] === "core") return Views.quizRun("core");
         if (p[1] === "weak") return Views.quizRun("weak");
         if (p[1] === "wrong") return Views.quizRun("wrong");
+        if (p[1] === "diagnostic") return Views.aiQuiz("diagnostic");
+        if (p[1] === "adaptive") return Views.aiQuiz("adaptive");
         if (p[1] === "s" && p[2]) return Views.quizRun("subject", p[2]);
         return Views.quizHome();
 

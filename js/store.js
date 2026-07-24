@@ -206,6 +206,8 @@
     }
     touchActivity();
     save();
+    // AI 지식추적 모델 갱신 (model.js가 로드된 경우)
+    if (window.Model) window.Model.onAnswer(sid, qid, correct);
   }
   function quizStat(sid) { return state.quiz[sid] || { attempted: 0, correct: 0 }; }
   function wrongList() { return Object.keys(state.wrong); }
@@ -230,6 +232,14 @@
     touchActivity();
     save();
   }
+
+  // ---------- AI 모델 상태 (model.js에서 사용, 백업/복원에 포함됨) ----------
+  function getModelState() {
+    if (!state.model) state.model = { theta: {}, items: {}, n: {}, seen: [], total: 0, diagDone: false };
+    if (!state.model.seen) state.model.seen = [];
+    return state.model;
+  }
+  function saveModelState() { save(); }
 
   // ---------- 설정 ----------
   function getTheme() { return (state.settings && state.settings.theme) || "dark"; }
@@ -286,6 +296,7 @@
     recordQuiz: recordQuiz, quizStat: quizStat, wrongList: wrongList, isWrong: isWrong, clearWrong: clearWrong,
     getEssay: getEssay, saveEssayText: saveEssayText, setEssaySelf: setEssaySelf,
     getTheme: getTheme, setTheme: setTheme,
+    getModelState: getModelState, saveModelState: saveModelState,
     todayStats: todayStats, getExamDate: getExamDate, setExamDate: setExamDate, daysToExam: daysToExam,
     dueForecast: dueForecast,
     overall: overall, touchActivity: touchActivity,

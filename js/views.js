@@ -11,6 +11,9 @@
   function getSubject(id) { return subjects().filter(function (s) { return s.id === id; })[0]; }
   function box(html) { var d = document.createElement("div"); d.innerHTML = html; return d; }
 
+  // 문제·보기 텍스트용: HTML 이스케이프 후 **굵게** 만 인라인 렌더링
+  function mdInline(t) { return esc(t).replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>"); }
+
   // 중요도(상/중/하) 표시 헬퍼
   function impMeta(v) {
     if (v === "상") return { stars: "★★★", label: "필수", cls: "imp-high" };
@@ -62,14 +65,14 @@
   // 개념 페이지용 미니 확인 문제 (풀면 통계·오답노트에 반영)
   function miniQuiz(s, q) {
     var card = el("div", { class: "card", style: "margin-bottom:10px" });
-    card.appendChild(box('<div style="font-weight:600;margin-bottom:10px">' + impBadge(q.importance) + ' ' + esc(q.question) + '</div>'));
+    card.appendChild(box('<div style="font-weight:600;margin-bottom:10px">' + impBadge(q.importance) + ' ' + mdInline(q.question) + '</div>'));
     var choices = UI.shuffle(q.choices.map(function (t, idx) { return { t: t, correct: idx === q.answer }; }));
     var ans = 0; choices.forEach(function (c, i) { if (c.correct) ans = i; });
     var cw = el("div", { class: "choices" });
     var locked = false;
     choices.forEach(function (c, idx) {
       var b = el("button", { class: "choice" });
-      b.innerHTML = '<span class="mk">' + "ABCD"[idx] + '</span><span>' + esc(c.t) + '</span>';
+      b.innerHTML = '<span class="mk">' + "ABCD"[idx] + '</span><span>' + mdInline(c.t) + '</span>';
       b.addEventListener("click", function () {
         if (locked) return; locked = true;
         var right = idx === ans;
@@ -197,19 +200,46 @@
         '</div>' +
       '</div>';
 
+    // ----- AI 예상 점수 / 진단 CTA (Riiid 스타일) -----
+    var aiHtml = "";
+    if (window.Model) {
+      var aiN = Model.attemptsTotal();
+      if (Model.diagDone() || aiN >= 10) {
+        var aiScore = Model.predictedScore();
+        var aiPass = Model.passProb(aiScore);
+        var weak3 = Model.masteryReport().slice(0, 3);
+        aiHtml = '<div class="card ai-card">' +
+          '<div class="donut sm" style="--p:' + aiScore + '"><span class="dn-in"><b>' + aiScore + '</b><small>점</small></span></div>' +
+          '<div class="ai-mid"><h2>🤖 AI 예상 점수 <span class="ai-tag">BETA</span></h2>' +
+          '<p>합격선 60점 · 합격 가능성 <b>' + aiPass + '%</b> · 분석된 풀이 ' + aiN + '문항</p>' +
+          '<div class="pill-row">' + weak3.map(function (r) {
+            return '<a class="chip" href="#/quiz/s/' + r.s.id + '">' + r.s.icon + ' ' + esc(r.s.title) + ' <b>' + Math.round(r.mastery * 100) + '%</b></a>';
+          }).join("") + '</div></div>' +
+          '<a class="btn primary" href="#/quiz/adaptive">🤖 AI 추천 학습</a>' +
+        '</div>';
+      } else {
+        aiHtml = '<div class="card ai-card">' +
+          '<div class="ai-mid"><h2>🤖 AI 진단 테스트 <span class="ai-tag">BETA</span></h2>' +
+          '<p>20문항(약 3분)으로 <b>예상 점수와 취약 과목</b>을 분석합니다. 이후 문제를 풀 때마다 예측이 정교해지고, AI가 지금 가장 효과적인 문제를 골라 줍니다.</p></div>' +
+          '<a class="btn primary" href="#/quiz/diagnostic">진단 시작 →</a>' +
+        '</div>';
+      }
+    }
+
     var html =
       '<div class="hero">' +
         '<h1>원자력기술사 합격까지, 혼자서도 충분합니다 ⚛️</h1>' +
         '<p>개념 정리 → 암기카드(간격 반복) → 객관식 자가진단 → 서술형 논술 연습의 순환으로 공부하세요. ' +
         '모든 진도와 오답은 이 브라우저에 자동 저장됩니다.</p>' +
         '<div class="hero-actions">' +
-          '<a class="btn primary" href="#/flashcards/review">🔁 오늘 복습 시작' + (o.due ? ' (' + o.due + ')' : '') + '</a>' +
+          '<a class="btn primary" href="#/quiz/adaptive">🤖 AI 추천 학습</a>' +
+          '<a class="btn" href="#/flashcards/review">🔁 오늘 복습' + (o.due ? ' (' + o.due + ')' : '') + '</a>' +
           '<a class="btn" href="#/quiz/weak">🎯 약점 보완</a>' +
           '<a class="btn" href="#/study">📚 개념 이어보기</a>' +
-          '<a class="btn" href="#/quiz/random">🎲 랜덤 모의고사</a>' +
         '</div>' +
       '</div>' +
 
+      aiHtml +
       planHtml +
 
       '<div class="stat-grid">' +
@@ -560,7 +590,12 @@
       ? '지금 가장 약한 과목: <b>' + esc(weakInfo[0].s.title) + '</b> (' + Math.round(weakInfo[0].acc * 100) + '%)'
       : '오답·약한 과목 문제를 자동으로 골라 출제';
 
+    var aiDesc = window.Model && (Model.diagDone() || Model.attemptsTotal() >= 10)
+      ? 'AI 예상 점수 <b>' + Model.predictedScore() + '점</b> · 지금 가장 효과적인 문제 추천'
+      : 'AI가 실력을 추적해 적정 난이도 문제를 추천';
     var modes = '<div class="mode-grid">' +
+      '<a class="mode-card" href="#/quiz/adaptive" style="border-color:var(--accent-2)"><div class="mc-ic">🤖</div><h3>AI 추천 학습</h3><p>' + aiDesc + '</p></a>' +
+      '<a class="mode-card" href="#/quiz/diagnostic"><div class="mc-ic">🩻</div><h3>AI 진단 테스트</h3><p>20문항으로 예상 점수·취약 과목 분석</p></a>' +
       '<a class="mode-card" href="#/quiz/weak" style="border-color:var(--accent)"><div class="mc-ic">🎯</div><h3>약점 보완 훈련</h3><p>' + weakDesc + '</p></a>' +
       '<a class="mode-card" href="#/quiz/core" style="border-color:var(--gold)"><div class="mc-ic">⭐</div><h3>핵심만 풀기 (★★★)</h3><p>필수 중요도 문제 ' + coreN + '개 집중 공략</p></a>' +
       '<a class="mode-card" href="#/quiz/random"><div class="mc-ic">🎲</div><h3>랜덤 모의고사</h3><p>전체 과목에서 무작위 20문제</p></a>' +
@@ -664,13 +699,13 @@
       stage.appendChild(meta);
       stage.appendChild(box(UI.progressBar(Math.round((i / pool.length) * 100))));
 
-      stage.appendChild(box('<div class="quiz-q">' + impBadge(item.q.importance) + ' Q' + (i + 1) + '. ' + esc(item.q.question) + '</div>'));
+      stage.appendChild(box('<div class="quiz-q">' + impBadge(item.q.importance) + ' Q' + (i + 1) + '. ' + mdInline(item.q.question) + '</div>'));
 
       var choicesWrap = el("div", { class: "choices" });
       var locked = false;
       item.choices.forEach(function (c, idx) {
         var btn = el("button", { class: "choice" });
-        btn.innerHTML = '<span class="mk">' + "ABCD"[idx] + '</span><span>' + esc(c.t) + '</span>';
+        btn.innerHTML = '<span class="mk">' + "ABCD"[idx] + '</span><span>' + mdInline(c.t) + '</span>';
         btn.addEventListener("click", function () {
           if (locked) return; locked = true;
           var isRight = idx === item.answer;
@@ -706,8 +741,8 @@
       var wrongItems = answered.filter(function (a) { return !a.right; });
       var wrongHtml = wrongItems.length ? '<div class="section-title">틀린 문제 (' + wrongItems.length + ')</div>' +
         wrongItems.map(function (a) {
-          return '<div class="card" style="margin-bottom:10px"><div style="font-weight:600;margin-bottom:6px">' + impBadge(a.item.q.importance) + ' ' + esc(a.item.q.question) + '</div>' +
-            '<div style="color:var(--good);font-size:14px">정답: ' + esc(a.item.choices[a.item.answer].t) + '</div>' +
+          return '<div class="card" style="margin-bottom:10px"><div style="font-weight:600;margin-bottom:6px">' + impBadge(a.item.q.importance) + ' ' + mdInline(a.item.q.question) + '</div>' +
+            '<div style="color:var(--good);font-size:14px">정답: ' + mdInline(a.item.choices[a.item.answer].t) + '</div>' +
             '<div class="markdown" style="font-size:14px;margin-top:6px;color:var(--text-dim)">' + MDr(a.item.q.explanation) + '</div>' +
             (a.item.q.keyPoint ? '<div class="key-point">💡 <b>핵심</b> ' + esc(a.item.q.keyPoint) + '</div>' : '') + '</div>';
         }).join("") : '<div class="card" style="text-align:center;color:var(--good)">🎉 모두 정답입니다!</div>';
@@ -730,6 +765,126 @@
     render();
 
     // 키보드 단축키
+    bindKeys(stage, function (e) {
+      var idx = "1234".indexOf(e.key);
+      if (idx >= 0) {
+        var chs = stage.querySelectorAll(".choice");
+        if (chs[idx] && !chs[idx].disabled) { e.preventDefault(); chs[idx].click(); }
+      } else if (e.key === "Enter") {
+        var nb = stage.querySelector(".btn.primary.block");
+        if (nb) { e.preventDefault(); nb.click(); }
+      }
+    });
+    return wrap;
+  }
+
+  /* ---------------- AI 학습 (Riiid 스타일: 진단 + 적응형 추천) ---------------- */
+  function aiQuiz(mode) {
+    var isDiag = mode === "diagnostic";
+    var title = isDiag ? "AI 진단 테스트" : "AI 추천 학습";
+    var wrap = document.createElement("div");
+    wrap.appendChild(box('<div class="breadcrumb"><a href="#/quiz">문제 풀이</a> › ' + title + '</div>'));
+    var stage = el("div", { class: "quiz-stage" });
+    wrap.appendChild(stage);
+
+    var total = isDiag ? 20 : 10;
+    var queue = isDiag ? Model.diagnosticSet().slice(0, total) : null;
+    if (isDiag && queue.length < total) total = queue.length;
+    var i = 0, correct = 0;
+    var scoreBefore = Model.predictedScore();
+
+    function render() {
+      stage.innerHTML = "";
+      if (i >= total) { report(); return; }
+      var item = isDiag ? queue[i] : Model.nextQuestion();
+      if (!item) { report(); return; }
+      var p = Math.round(Model.pCorrect(item.s.id, item.q) * 100);
+
+      var meta = el("div", { class: "quiz-meta" });
+      meta.appendChild(box('<span>' + (i + 1) + ' / ' + total + ' · ' + esc(item.s.title) + '</span>'));
+      meta.appendChild(box('<span class="ai-chip">🤖 예상 정답률 ' + p + '%</span>'));
+      stage.appendChild(meta);
+      stage.appendChild(box(UI.progressBar(Math.round((i / total) * 100))));
+      stage.appendChild(box('<div class="quiz-q">' + impBadge(item.q.importance) + ' Q' + (i + 1) + '. ' + mdInline(item.q.question) + '</div>'));
+
+      var choices = UI.shuffle(item.q.choices.map(function (t, idx) { return { t: t, correct: idx === item.q.answer }; }));
+      var ans = 0; choices.forEach(function (c, ci) { if (c.correct) ans = ci; });
+      var cw = el("div", { class: "choices" });
+      var locked = false;
+      choices.forEach(function (c, idx) {
+        var btn = el("button", { class: "choice" });
+        btn.innerHTML = '<span class="mk">' + "ABCD"[idx] + '</span><span>' + mdInline(c.t) + '</span>';
+        btn.addEventListener("click", function () {
+          if (locked) return; locked = true;
+          var right = idx === ans;
+          if (right) correct++;
+          Store.recordQuiz(item.s.id, item.q.id, right); // AI 모델도 함께 갱신
+          Array.prototype.forEach.call(cw.children, function (ch, ci2) {
+            ch.disabled = true;
+            if (ci2 === ans) ch.classList.add("correct");
+            else if (ci2 === idx) ch.classList.add("wrong");
+          });
+          if (isDiag) {
+            // 진단은 해설 없이 빠른 템포로 진행
+            setTimeout(function () { i++; render(); }, 500);
+          } else {
+            var exp = el("div", { class: "explain" });
+            exp.innerHTML = '<div class="verdict ' + (right ? "ok" : "no") + '">' + (right ? "✓ 정답입니다" : "✗ 오답입니다 · 정답: " + "ABCD"[ans]) + '</div>' +
+              '<div class="markdown">' + MDr(item.q.explanation) + '</div>' +
+              (item.q.keyPoint ? '<div class="key-point">💡 <b>핵심</b> ' + esc(item.q.keyPoint) + '</div>' : '');
+            stage.appendChild(exp);
+            var nb = el("button", { class: "btn primary block", text: i + 1 < total ? "다음 추천 문제 →" : "리포트 보기 →" });
+            nb.style.marginTop = "16px";
+            nb.addEventListener("click", function () { i++; render(); });
+            stage.appendChild(nb);
+            exp.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          }
+        });
+        cw.appendChild(btn);
+      });
+      stage.appendChild(cw);
+      stage.appendChild(box('<div class="kbd-hint"><kbd>1</kbd>~<kbd>4</kbd> 보기 선택' + (isDiag ? '' : ' · <kbd>Enter</kbd> 다음') + '</div>'));
+    }
+
+    function report() {
+      if (isDiag) Model.setDiagDone();
+      var score = Model.predictedScore();
+      var delta = score - scoreBefore;
+      var pass = Model.passProb(score);
+      var rep = Model.masteryReport();
+      var bars = rep.map(function (r) {
+        var pct = Math.round(r.mastery * 100);
+        var weak = pct < 55;
+        return '<div class="mastery-row"><span class="mr-name">' + r.s.icon + ' ' + esc(r.s.title) +
+          (weak ? ' <span class="mr-weak">취약</span>' : '') + '</span>' +
+          '<span class="mr-bar"><span class="progress"><span style="width:' + pct + '%"></span></span></span>' +
+          '<b class="mr-pct">' + pct + '%</b></div>';
+      }).join("");
+      stage.innerHTML =
+        '<div class="card" style="text-align:center">' +
+        '<div class="donut" style="--p:' + score + '"><span class="dn-in"><b>' + score + '</b><small>점</small></span></div>' +
+        '<div style="margin-top:12px;font-weight:700;font-size:17px">' + (isDiag ? '🤖 AI 진단 완료!' : '🤖 추천 학습 세션 완료!') +
+        ' 예상 점수 <span style="color:var(--accent)">' + score + '점</span>' +
+        (delta ? ' <span class="delta ' + (delta > 0 ? 'up' : 'down') + '">(' + (delta > 0 ? '+' : '') + delta + ')</span>' : '') + '</div>' +
+        '<div style="color:var(--text-dim);font-size:13.5px;margin-top:4px">합격선 60점 기준 합격 가능성 <b>' + pass + '%</b> · 이번 세션 정답 ' + correct + '/' + total + '</div>' +
+        '<p style="color:var(--text-faint);font-size:12.5px;margin:8px 0 0">문제를 풀수록 예측이 정교해집니다. 예상 점수는 학습 참고용입니다.</p>' +
+        '</div>' +
+        '<div class="section-title">📊 과목별 예상 숙련도 (낮은 순)</div>' +
+        '<div class="card">' + bars + '</div>' +
+        '<div style="display:flex;gap:10px;margin-top:16px;flex-wrap:wrap">' +
+        (isDiag
+          ? '<a class="btn primary" href="#/quiz/adaptive">🤖 AI 추천 학습 시작</a>'
+          : '<button class="btn primary" id="ai-again">🤖 한 세션 더</button>') +
+        (rep[0] ? '<a class="btn" href="#/study/' + rep[0].s.id + '">📚 ' + esc(rep[0].s.title) + ' 개념 보강</a>' : '') +
+        '<a class="btn ghost" href="#/">대시보드</a></div>';
+      var again = stage.querySelector("#ai-again");
+      if (again) again.addEventListener("click", function () {
+        i = 0; correct = 0; scoreBefore = Model.predictedScore(); render();
+      });
+      window.scrollTo(0, 0);
+    }
+
+    render();
     bindKeys(stage, function (e) {
       var idx = "1234".indexOf(e.key);
       if (idx >= 0) {
@@ -872,7 +1027,7 @@
         });
         s.quiz.forEach(function (qz) {
           var hay = (qz.question + " " + qz.explanation).toLowerCase();
-          if (hay.indexOf(ql) >= 0) found.push({ kind: "quiz", s: s, title: qz.question, sub: qz.explanation, href: "#/quiz/s/" + s.id });
+          if (hay.indexOf(ql) >= 0) found.push({ kind: "quiz", s: s, title: MD.plain(qz.question), sub: MD.plain(qz.explanation), href: "#/quiz/s/" + s.id });
         });
         s.essays.forEach(function (e) {
           var hay = (e.prompt + " " + e.modelAnswer).toLowerCase();
@@ -915,8 +1070,8 @@
       ? wrongItems.map(function (w) {
         return '<div class="card" style="margin-bottom:10px">' +
           '<div style="font-size:12px;color:var(--text-faint);margin-bottom:4px">' + esc(w.s.title) + '</div>' +
-          '<div style="font-weight:600;margin-bottom:8px">' + impBadge(w.q.importance) + ' ' + esc(w.q.question) + '</div>' +
-          '<div style="color:var(--good);font-size:14px;margin-bottom:6px">정답: ' + esc(w.q.choices[w.q.answer]) + '</div>' +
+          '<div style="font-weight:600;margin-bottom:8px">' + impBadge(w.q.importance) + ' ' + mdInline(w.q.question) + '</div>' +
+          '<div style="color:var(--good);font-size:14px;margin-bottom:6px">정답: ' + mdInline(w.q.choices[w.q.answer]) + '</div>' +
           '<div class="markdown" style="font-size:14px;color:var(--text-dim)">' + MDr(w.q.explanation) + '</div>' +
           (w.q.keyPoint ? '<div class="key-point">💡 <b>핵심</b> ' + esc(w.q.keyPoint) + '</div>' : '') + '</div>';
       }).join("")
@@ -970,7 +1125,7 @@
     dashboard: dashboard,
     studyList: studyList, studySubject: studySubject, studyConcept: studyConcept,
     flashHome: flashHome, flashDeck: flashDeck,
-    quizHome: quizHome, quizRun: quizRun,
+    quizHome: quizHome, quizRun: quizRun, aiQuiz: aiQuiz,
     essayHome: essayHome, essaySubject: essaySubject, essayDetail: essayDetail,
     search: search, review: review, notFound: notFound
   };
