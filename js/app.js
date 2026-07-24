@@ -33,6 +33,7 @@
       case "quiz":
         if (!p[1]) return Views.quizHome();
         if (p[1] === "random") return Views.quizRun("random");
+        if (p[1] === "core") return Views.quizRun("core");
         if (p[1] === "wrong") return Views.quizRun("wrong");
         if (p[1] === "s" && p[2]) return Views.quizRun("subject", p[2]);
         return Views.quizHome();

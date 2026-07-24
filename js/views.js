@@ -11,6 +11,24 @@
   function getSubject(id) { return subjects().filter(function (s) { return s.id === id; })[0]; }
   function box(html) { var d = document.createElement("div"); d.innerHTML = html; return d; }
 
+  // 중요도(상/중/하) 표시 헬퍼
+  function impMeta(v) {
+    if (v === "상") return { stars: "★★★", label: "필수", cls: "imp-high" };
+    if (v === "하") return { stars: "★", label: "참고", cls: "imp-low" };
+    return { stars: "★★", label: "중요", cls: "imp-mid" };
+  }
+  function impBadge(v) {
+    if (!v) return "";
+    var m = impMeta(v);
+    return '<span class="imp ' + m.cls + '" title="중요도 ' + v + '">' + m.stars + "</span>";
+  }
+  function impChip(v) {
+    if (!v) return "<span></span>";
+    var m = impMeta(v);
+    return '<span class="imp-chip ' + m.cls + '">' + m.stars + " " + m.label + "</span>";
+  }
+  function impRank(v) { return v === "상" ? 0 : v === "하" ? 2 : 1; }
+
   function starBtn(kind, sid, id, cls) {
     var on = Store.isBookmarked(kind, sid, id);
     var b = el("button", { class: "icon-btn " + (cls || ""), title: on ? "북마크 해제" : "북마크", "aria-label": "북마크" }, on ? "★" : "☆");
@@ -122,21 +140,49 @@
   function studySubject(sid) {
     var s = getSubject(sid);
     if (!s) return notFound();
-    var items = s.concepts.map(function (c, i) {
-      var done = Store.isStudied(s.id, c.id);
-      var bm = Store.isBookmarked("concept", s.id, c.id);
-      return '<a class="list-item" href="#/study/' + s.id + '/' + c.id + '">' +
-        '<span class="num">' + (i + 1) + '</span>' +
-        '<span class="li-body"><span class="li-title">' + esc(c.title) + (bm ? ' <span style="color:var(--gold)">★</span>' : '') + '</span>' +
-        '<span class="li-sub">' + (c.keywords || []).slice(0, 4).join(" · ") + '</span></span>' +
-        '<span class="li-mark">' + (done ? '<span class="done-dot">●</span>' : '<span style="color:var(--text-faint)">○</span>') + '</span>' +
-        '</a>';
-    }).join("");
-    return box(
+
+    var wrap = document.createElement("div");
+    wrap.appendChild(box(
       '<div class="breadcrumb"><a href="#/study">개념 학습</a> › ' + esc(s.title) + '</div>' +
       '<div class="page-head"><h1>' + s.icon + ' ' + esc(s.title) + '</h1>' +
-      '<p>' + s.concepts.length + '개 개념 · ' + Store.studiedCount(s.id) + '개 학습 완료</p></div>' +
-      '<div class="list">' + items + '</div>');
+      '<p>' + s.concepts.length + '개 개념 · ' + Store.studiedCount(s.id) + '개 학습 완료</p></div>'));
+
+    // 중요도 필터
+    var filter = "all";
+    var fRow = el("div", { class: "pill-row", style: "margin-bottom:14px" });
+    var listWrap = el("div", { class: "list" });
+
+    function paintList() {
+      var items = s.concepts
+        .map(function (c, i) { return { c: c, i: i }; })
+        .filter(function (x) { return filter === "all" || (x.c.importance || "중") === filter; });
+      listWrap.innerHTML = items.map(function (x) {
+        var c = x.c;
+        var done = Store.isStudied(s.id, c.id);
+        var bm = Store.isBookmarked("concept", s.id, c.id);
+        return '<a class="list-item" href="#/study/' + s.id + '/' + c.id + '">' +
+          '<span class="num">' + (x.i + 1) + '</span>' +
+          '<span class="li-body"><span class="li-title">' + impBadge(c.importance) + ' ' + esc(c.title) + (bm ? ' <span style="color:var(--gold)">★</span>' : '') + '</span>' +
+          '<span class="li-sub">' + (c.keywords || []).slice(0, 4).join(" · ") + '</span></span>' +
+          '<span class="li-mark">' + (done ? '<span class="done-dot">●</span>' : '<span style="color:var(--text-faint)">○</span>') + '</span>' +
+          '</a>';
+      }).join("") || UI.empty("🔍", "해당 중요도의 개념이 없습니다", "");
+    }
+
+    [["all", "전체"], ["상", "★★★ 필수"], ["중", "★★ 중요"], ["하", "★ 참고"]].forEach(function (f) {
+      var b = el("button", { class: "btn sm" + (f[0] === "all" ? " primary" : ""), text: f[1] });
+      b.addEventListener("click", function () {
+        filter = f[0];
+        Array.prototype.forEach.call(fRow.children, function (x) { x.classList.remove("primary"); });
+        b.classList.add("primary");
+        paintList();
+      });
+      fRow.appendChild(b);
+    });
+    wrap.appendChild(fRow);
+    paintList();
+    wrap.appendChild(listWrap);
+    return wrap;
   }
 
   /* ---------------- 개념: 상세 ---------------- */
@@ -157,7 +203,10 @@
 
     var article = el("div", { class: "concept" });
     var titleRow = el("div", { class: "quiz-meta" });
-    titleRow.appendChild(el("h1", { text: c.title, style: "margin:0;font-size:24px;letter-spacing:-.02em" }));
+    var tWrap = el("div", { style: "display:flex;align-items:center;gap:10px;flex-wrap:wrap" });
+    tWrap.appendChild(box(impChip(c.importance)).firstChild);
+    tWrap.appendChild(el("h1", { text: c.title, style: "margin:0;font-size:24px;letter-spacing:-.02em" }));
+    titleRow.appendChild(tWrap);
     var actions = el("div", { style: "display:flex;gap:6px" });
     actions.appendChild(starBtn("concept", s.id, c.id));
     titleRow.appendChild(actions);
@@ -281,7 +330,7 @@
       var card = el("div", { class: "flash-card" });
       card.innerHTML =
         '<div class="flash-inner">' +
-          '<div class="flash-face front"><span class="label">Q · ' + esc(item.s.title) + '</span>' +
+          '<div class="flash-face front"><span class="label">Q · ' + esc(item.s.title) + ' · ' + impMeta(c.importance).stars + '</span>' +
             '<div class="content">' + esc(c.front) + '</div><span class="flash-hint">카드를 눌러 정답 확인</span></div>' +
           '<div class="flash-face back"><span class="label">A</span>' +
             '<div class="content">' + MDr(c.back) + '</div></div>' +
@@ -320,8 +369,11 @@
     var totalQ = 0; subs.forEach(function (s) { totalQ += s.quiz.length; });
     var wrongN = Store.wrongList().length;
 
+    var coreN = 0;
+    subs.forEach(function (s) { s.quiz.forEach(function (q) { if ((q.importance || "중") === "상") coreN++; }); });
     var modes = '<div class="mode-grid">' +
       '<a class="mode-card" href="#/quiz/random"><div class="mc-ic">🎲</div><h3>랜덤 모의고사</h3><p>전체 과목에서 무작위 20문제</p></a>' +
+      '<a class="mode-card" href="#/quiz/core" style="border-color:var(--gold)"><div class="mc-ic">⭐</div><h3>핵심만 풀기 (★★★)</h3><p>필수 중요도 문제 ' + coreN + '개 집중 공략</p></a>' +
       '<a class="mode-card" href="#/quiz/wrong" style="' + (wrongN ? 'border-color:var(--bad)' : '') + '"><div class="mc-ic">🔁</div><h3>오답 다시풀기</h3><p>틀린 문제 ' + wrongN + '개 재도전</p></a>' +
       '</div>';
 
@@ -351,6 +403,10 @@
       title = "랜덤 모의고사";
       subjects().forEach(function (s) { s.quiz.forEach(function (q) { pool.push({ s: s, q: q }); }); });
       pool = UI.shuffle(pool).slice(0, 20);
+    } else if (mode === "core") {
+      title = "핵심만 풀기 (★★★)";
+      subjects().forEach(function (s) { s.quiz.forEach(function (q) { if ((q.importance || "중") === "상") pool.push({ s: s, q: q }); }); });
+      pool = UI.shuffle(pool);
     } else { // wrong
       title = "오답 다시풀기";
       Store.wrongList().forEach(function (key) {
@@ -394,7 +450,7 @@
       stage.appendChild(meta);
       stage.appendChild(box(UI.progressBar(Math.round((i / pool.length) * 100))));
 
-      stage.appendChild(box('<div class="quiz-q">Q' + (i + 1) + '. ' + esc(item.q.question) + '</div>'));
+      stage.appendChild(box('<div class="quiz-q">' + impBadge(item.q.importance) + ' Q' + (i + 1) + '. ' + esc(item.q.question) + '</div>'));
 
       var choicesWrap = el("div", { class: "choices" });
       var locked = false;
@@ -414,7 +470,8 @@
           });
           var exp = el("div", { class: "explain" });
           exp.innerHTML = '<div class="verdict ' + (isRight ? "ok" : "no") + '">' + (isRight ? "✓ 정답입니다" : "✗ 오답입니다 · 정답: " + "ABCD"[item.answer]) + '</div>' +
-            '<div class="markdown">' + MDr(item.q.explanation) + '</div>';
+            '<div class="markdown">' + MDr(item.q.explanation) + '</div>' +
+            (item.q.keyPoint ? '<div class="key-point">💡 <b>핵심</b> ' + esc(item.q.keyPoint) + '</div>' : '');
           stage.appendChild(exp);
           var nextWrap = el("div", { style: "margin-top:16px" });
           var nb = el("button", { class: "btn primary block", text: i + 1 < pool.length ? "다음 문제 →" : "결과 보기 →" });
@@ -434,9 +491,10 @@
       var wrongItems = answered.filter(function (a) { return !a.right; });
       var wrongHtml = wrongItems.length ? '<div class="section-title">틀린 문제 (' + wrongItems.length + ')</div>' +
         wrongItems.map(function (a) {
-          return '<div class="card" style="margin-bottom:10px"><div style="font-weight:600;margin-bottom:6px">' + esc(a.item.q.question) + '</div>' +
+          return '<div class="card" style="margin-bottom:10px"><div style="font-weight:600;margin-bottom:6px">' + impBadge(a.item.q.importance) + ' ' + esc(a.item.q.question) + '</div>' +
             '<div style="color:var(--good);font-size:14px">정답: ' + esc(a.item.choices[a.item.answer].t) + '</div>' +
-            '<div class="markdown" style="font-size:14px;margin-top:6px;color:var(--text-dim)">' + MDr(a.item.q.explanation) + '</div></div>';
+            '<div class="markdown" style="font-size:14px;margin-top:6px;color:var(--text-dim)">' + MDr(a.item.q.explanation) + '</div>' +
+            (a.item.q.keyPoint ? '<div class="key-point">💡 <b>핵심</b> ' + esc(a.item.q.keyPoint) + '</div>' : '') + '</div>';
         }).join("") : '<div class="card" style="text-align:center;color:var(--good)">🎉 모두 정답입니다!</div>';
 
       stage.innerHTML =
@@ -478,7 +536,7 @@
       var mark = saved.self ? '<span class="chip accent">평가: ' + esc(saved.self) + '</span>' : saved.text ? '<span class="chip">작성 중</span>' : '';
       return '<a class="list-item" href="#/essay/s/' + s.id + '/' + e.id + '">' +
         '<span class="num">' + (i + 1) + '</span>' +
-        '<span class="li-body"><span class="li-title">' + esc(e.prompt) + '</span></span>' + mark + '</a>';
+        '<span class="li-body"><span class="li-title">' + impBadge(e.importance) + ' ' + esc(e.prompt) + '</span></span>' + mark + '</a>';
     }).join("");
     return box('<div class="breadcrumb"><a href="#/essay">서술형</a> › ' + esc(s.title) + '</div>' +
       '<div class="page-head"><h1>' + s.icon + ' ' + esc(s.title) + ' 논술</h1></div>' +
@@ -496,6 +554,7 @@
     wrap.appendChild(box('<div class="breadcrumb"><a href="#/essay">서술형</a> › <a href="#/essay/s/' + s.id + '">' + esc(s.title) + '</a> › 문제</div>'));
 
     var card = el("div", { class: "concept" });
+    card.appendChild(box('<div style="margin-bottom:8px">' + impChip(e.importance) + '</div>'));
     card.appendChild(box('<div class="essay-prompt">📝 ' + esc(e.prompt) + '</div>'));
 
     // 핵심 논점 체크리스트
@@ -629,9 +688,10 @@
       ? wrongItems.map(function (w) {
         return '<div class="card" style="margin-bottom:10px">' +
           '<div style="font-size:12px;color:var(--text-faint);margin-bottom:4px">' + esc(w.s.title) + '</div>' +
-          '<div style="font-weight:600;margin-bottom:8px">' + esc(w.q.question) + '</div>' +
+          '<div style="font-weight:600;margin-bottom:8px">' + impBadge(w.q.importance) + ' ' + esc(w.q.question) + '</div>' +
           '<div style="color:var(--good);font-size:14px;margin-bottom:6px">정답: ' + esc(w.q.choices[w.q.answer]) + '</div>' +
-          '<div class="markdown" style="font-size:14px;color:var(--text-dim)">' + MDr(w.q.explanation) + '</div></div>';
+          '<div class="markdown" style="font-size:14px;color:var(--text-dim)">' + MDr(w.q.explanation) + '</div>' +
+          (w.q.keyPoint ? '<div class="key-point">💡 <b>핵심</b> ' + esc(w.q.keyPoint) + '</div>' : '') + '</div>';
       }).join("")
       : '<div class="card" style="text-align:center;color:var(--text-dim)">틀린 문제가 없습니다. 👏</div>';
 
