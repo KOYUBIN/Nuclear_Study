@@ -36,12 +36,17 @@
     if (saveTimer) return;
     saveTimer = setTimeout(function () {
       saveTimer = null;
+      state.updatedAt = Date.now();
       try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+      if (window.Sync) window.Sync.markDirty();
     }, 120);
   }
   function saveNow() {
+    state.updatedAt = Date.now();
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+    if (window.Sync) window.Sync.markDirty();
   }
+  function getUpdatedAt() { return state.updatedAt || 0; }
 
   // ---------- 날짜 유틸 ----------
   function todayStr() {
@@ -296,7 +301,7 @@
     recordQuiz: recordQuiz, quizStat: quizStat, wrongList: wrongList, isWrong: isWrong, clearWrong: clearWrong,
     getEssay: getEssay, saveEssayText: saveEssayText, setEssaySelf: setEssaySelf,
     getTheme: getTheme, setTheme: setTheme,
-    getModelState: getModelState, saveModelState: saveModelState,
+    getModelState: getModelState, saveModelState: saveModelState, getUpdatedAt: getUpdatedAt,
     todayStats: todayStats, getExamDate: getExamDate, setExamDate: setExamDate, daysToExam: daysToExam,
     dueForecast: dueForecast,
     overall: overall, touchActivity: touchActivity,

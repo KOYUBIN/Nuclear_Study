@@ -25,6 +25,7 @@
 | 🔁 **복습·오답노트** | 복습 예정 카드, 틀린 문제, 북마크를 한곳에서 관리 |
 | 🔎 **통합 검색** | 개념·카드·문제·논술 전체 검색 |
 | 📊 **진도 관리** | 학습률·정답률·연속 학습일(streak) 대시보드. 모든 기록은 브라우저(localStorage)에 저장 |
+| ☁️ **계정 동기화(선택)** | Supabase 무료 티어 연결 시 이메일 로그인 + 기기 간 진도 자동 동기화 |
 | 🌙 **다크/라이트 테마**, 📱 **모바일 반응형**, 📤 **진도 백업/복원** |
 
 ## 📖 수록 과목 (10개) — 개념 204 · 암기카드 458 · 객관식 396 · 논술 122
@@ -126,9 +127,34 @@ window.NUCLEAR_DATA.subjects.push({
 
 ## 🔒 데이터 저장·프라이버시
 
-- 로그인·서버·데이터베이스가 **없습니다.**
-- 학습 진도·오답·북마크·간격반복 일정은 모두 **사용자의 브라우저(localStorage)** 에만 저장됩니다.
+- 기본값은 **서버 없는 로컬 저장**: 진도·오답·북마크·간격반복·AI 모델이 모두 브라우저(localStorage)에만 저장됩니다.
 - **복습·오답노트 → 데이터 관리** 에서 진도를 JSON으로 내보내기/가져오기 하여 백업할 수 있습니다.
+- 아래의 계정 동기화를 켜면 선택적으로 클라우드에도 저장됩니다.
+
+## ☁️ 계정 동기화 설정 (선택, 무료)
+
+이메일 로그인으로 **기기 간 진도 동기화**를 쓰려면 [Supabase](https://supabase.com) 무료 프로젝트 하나만 연결하면 됩니다. 서버 코드는 필요 없습니다(브라우저에서 REST로 직접 접근, SDK 미사용).
+
+1. supabase.com에서 무료 프로젝트를 만듭니다.
+2. **SQL Editor**에서 실행:
+
+```sql
+create table public.progress (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  data jsonb not null,
+  updated_at timestamptz not null default now()
+);
+alter table public.progress enable row level security;
+create policy "own row" on public.progress
+  for all using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+```
+
+3. **Authentication → Sign In / Up**에서 Email을 활성화합니다. *Confirm email*을 끄면 가입 즉시 로그인됩니다.
+4. **Settings → API**의 `Project URL`과 `anon public key`를 `js/config.js`에 채웁니다.
+5. git push(재배포) 후 사이트 우측 상단 **👤 계정** 페이지에서 가입/로그인하면 끝.
+
+동작 방식: 학습 기록이 바뀌면 몇 초 뒤 자동으로 계정에 업로드되고, 접속 시 로컬/클라우드 중 **더 최신인 쪽을 자동 채택**합니다. 계정 페이지에서 수동 올리기/가져오기도 가능합니다. `anon key`는 공개 가능한 키이며, 위 RLS 정책 덕분에 각 사용자는 자기 진도 행만 읽고 쓸 수 있습니다.
 
 ---
 

@@ -49,6 +49,7 @@
 
       case "search": return Views.search();
       case "review": return Views.review();
+      case "account": return Views.account();
       default: return Views.notFound();
     }
   }
@@ -155,6 +156,9 @@
     if (!ensureData()) return;
     window.addEventListener("hashchange", render);
     render();
+    // 계정 동기화: 접속 시 클라우드/로컬 중 최신 진도 채택, 가져온 경우 화면 갱신
+    window.addEventListener("nps-sync-pulled", render);
+    if (window.Sync) Sync.init();
   }
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

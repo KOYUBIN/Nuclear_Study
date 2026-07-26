@@ -514,3 +514,12 @@ mark { background: color-mix(in srgb, var(--gold) 45%, transparent); color: inhe
   .ai-card { gap: 14px; }
   .mr-name { flex-basis: 40%; font-size: 13px; }
 }
+
+/* ---------- 계정 · 동기화 ---------- */
+.auth-form { display: flex; flex-direction: column; gap: 10px; max-width: 380px; }
+.auth-form input {
+  padding: 12px 14px; border-radius: 10px; background: var(--bg-inset);
+  border: 1px solid var(--border); color: var(--text); font-family: inherit; font-size: 14.5px;
+}
+.auth-form input:focus { outline: none; border-color: var(--accent); }
+.auth-msg { font-size: 13.5px; min-height: 18px; }

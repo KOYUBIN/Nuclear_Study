@@ -1109,11 +1109,147 @@
       '<div class="section-title">❌ 오답노트 (' + wrongItems.length + ')</div>' + wrongHtml +
       '<div class="section-title">⭐ 북마크한 개념 (' + bms.length + ')</div>' + bmHtml +
       '<div class="section-title">⚙️ 데이터 관리</div>' +
-      '<div class="card"><p style="margin:0 0 12px;color:var(--text-dim);font-size:14px">모든 학습 기록은 이 브라우저에만 저장됩니다. 백업하거나 초기화할 수 있습니다.</p>' +
+      '<div class="card"><p style="margin:0 0 12px;color:var(--text-dim);font-size:14px">학습 기록은 이 브라우저에 저장되며, <a href="#/account">계정 동기화</a>를 켜면 기기 간에 자동으로 이어집니다. 파일로 백업하거나 초기화할 수도 있습니다.</p>' +
       '<div class="pill-row"><button class="btn sm" id="data-export">📤 진도 내보내기</button>' +
       '<button class="btn sm" id="data-import">📥 가져오기</button>' +
       '<button class="btn sm" id="data-reset" style="border-color:var(--bad);color:var(--bad)">🗑 전체 초기화</button></div></div>'
     );
+  }
+
+  /* ---------------- 계정 · 클라우드 동기화 ---------------- */
+  function account() {
+    var wrap = document.createElement("div");
+    wrap.appendChild(box('<div class="page-head"><h1>👤 계정 · 동기화</h1><p>계정에 진도를 저장하면 다른 기기·브라우저에서도 이어서 공부할 수 있습니다.</p></div>'));
+
+    // 1) 동기화 미설정 → 설정 안내
+    if (!window.Sync || !Sync.enabled()) {
+      wrap.appendChild(box(
+        '<div class="card"><h3 style="margin:0 0 10px">☁️ 클라우드 동기화 설정 (선택, 무료)</h3>' +
+        '<p style="color:var(--text-dim);font-size:14px;margin:0 0 12px">이 사이트는 기본적으로 브라우저에만 진도를 저장합니다. ' +
+        '<b>Supabase 무료 프로젝트</b>를 연결하면 이메일 로그인과 기기 간 동기화가 활성화됩니다. (서버 코드 불필요)</p>' +
+        '<ol style="color:var(--text-dim);font-size:14px;line-height:1.9;margin:0 0 12px;padding-left:20px">' +
+        '<li><a href="https://supabase.com" target="_blank" rel="noopener">supabase.com</a>에서 무료 프로젝트 생성</li>' +
+        '<li>SQL Editor에서 아래 SQL 실행 (진도 테이블 + 행 단위 보안)</li>' +
+        '<li>Authentication → Sign In / Up에서 <b>Email</b> 활성화 (Confirm email 끄면 가입 즉시 로그인)</li>' +
+        '<li>Settings → API의 <b>Project URL</b>과 <b>anon public key</b>를 저장소의 <code>js/config.js</code>에 입력</li>' +
+        '<li>git push → Vercel 자동 재배포 후 이 페이지에서 가입/로그인</li>' +
+        '</ol>' +
+        '<pre style="background:var(--bg-inset);border:1px solid var(--border);border-radius:10px;padding:14px;overflow-x:auto;font-size:12.5px"><code>create table public.progress (\n' +
+        '  user_id uuid primary key references auth.users(id) on delete cascade,\n' +
+        '  data jsonb not null,\n' +
+        '  updated_at timestamptz not null default now()\n' +
+        ');\n' +
+        'alter table public.progress enable row level security;\n' +
+        'create policy "own row" on public.progress\n' +
+        '  for all using (auth.uid() = user_id)\n' +
+        '  with check (auth.uid() = user_id);</code></pre>' +
+        '<p style="color:var(--text-faint);font-size:12.5px;margin:10px 0 0">anon key는 공개되어도 되는 키이며, 위 RLS 정책으로 각 사용자는 자신의 진도만 읽고 쓸 수 있습니다.</p>' +
+        '</div>' +
+        '<div class="section-title">지금도 가능한 백업</div>' +
+        '<div class="card"><p style="margin:0;color:var(--text-dim);font-size:14px"><a href="#/review">복습·오답노트 → 데이터 관리</a>에서 진도를 JSON 파일로 내보내고 다른 기기에서 가져올 수 있습니다.</p></div>'
+      ));
+      return wrap;
+    }
+
+    var card = el("div", { class: "card" });
+    wrap.appendChild(card);
+
+    function fmtTime(ts) {
+      if (!ts) return "아직 없음";
+      var d = new Date(ts);
+      return d.getHours() + ":" + (d.getMinutes() < 10 ? "0" : "") + d.getMinutes() + ":" + (d.getSeconds() < 10 ? "0" : "") + d.getSeconds();
+    }
+
+    function paint() {
+      var u = Sync.user();
+      var st = Sync.state();
+      card.innerHTML = "";
+
+      // 2) 로그인됨 → 상태/동기화 관리
+      if (u) {
+        var statTxt = st.status === "syncing" ? "⏳ 동기화 중…"
+          : st.status === "error" ? '<span style="color:var(--bad)">⚠️ 오류: ' + esc(st.lastError || "") + "</span>"
+          : st.status === "synced" ? '<span style="color:var(--good)">✓ 동기화됨</span> · 마지막 ' + fmtTime(st.lastSyncAt)
+          : "대기 중";
+        card.appendChild(box(
+          '<div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px">' +
+          '<h3 style="margin:0">☁️ ' + esc(u.email || "") + '</h3><span class="chip accent">로그인됨</span></div>' +
+          '<p style="color:var(--text-dim);font-size:14px;margin:0 0 4px">학습 기록이 변경되면 몇 초 후 자동으로 계정에 저장되고, 접속 시 최신 진도를 자동으로 불러옵니다.</p>' +
+          '<p style="font-size:13.5px;margin:0 0 14px">' + statTxt + '</p>'
+        ));
+        var row = el("div", { class: "pill-row" });
+        var upBtn = el("button", { class: "btn sm", text: "📤 지금 올리기" });
+        upBtn.addEventListener("click", function () {
+          Sync.push().then(function () { UI.toast("계정에 저장했습니다"); })
+            .catch(function (e) { UI.toast("업로드 실패: " + e.message); });
+        });
+        var downBtn = el("button", { class: "btn sm", text: "📥 클라우드에서 가져오기" });
+        downBtn.addEventListener("click", function () {
+          if (!confirm("클라우드에 저장된 진도로 이 기기의 진도를 덮어씁니다. 계속할까요?")) return;
+          Sync.pullApply().then(function (had) {
+            UI.toast(had ? "클라우드 진도를 불러왔습니다" : "클라우드에 저장된 진도가 아직 없습니다");
+          }).catch(function (e) { UI.toast("가져오기 실패: " + e.message); });
+        });
+        var outBtn = el("button", { class: "btn sm ghost", text: "로그아웃" });
+        outBtn.addEventListener("click", function () {
+          Sync.signOut(); UI.toast("로그아웃했습니다"); paint();
+        });
+        row.appendChild(upBtn); row.appendChild(downBtn); row.appendChild(outBtn);
+        card.appendChild(row);
+        return;
+      }
+
+      // 3) 로그아웃 상태 → 로그인/가입 폼
+      card.appendChild(box('<h3 style="margin:0 0 4px">☁️ 로그인 / 가입</h3>' +
+        '<p style="color:var(--text-dim);font-size:14px;margin:0 0 14px">이메일 계정으로 로그인하면 이 기기의 진도가 계정에 저장됩니다.</p>'));
+      var form = el("div", { class: "auth-form" });
+      var email = el("input", { type: "email", placeholder: "이메일", autocomplete: "email" });
+      var pw = el("input", { type: "password", placeholder: "비밀번호 (6자 이상)", autocomplete: "current-password" });
+      var msg = el("div", { class: "auth-msg" });
+      var btnRow = el("div", { class: "pill-row", style: "margin-top:4px" });
+      var loginBtn = el("button", { class: "btn primary sm", text: "로그인" });
+      var joinBtn = el("button", { class: "btn sm", text: "가입하기" });
+
+      function busy(b) { loginBtn.disabled = joinBtn.disabled = b; }
+      function showMsg(t, isErr) {
+        msg.innerHTML = '<span style="color:var(--' + (isErr ? "bad" : "good") + ')">' + esc(t) + "</span>";
+      }
+      function afterLogin() {
+        UI.toast("로그인했습니다");
+        Sync.init().then(function () { paint(); });
+        paint();
+      }
+      loginBtn.addEventListener("click", function () {
+        if (!email.value || !pw.value) { showMsg("이메일과 비밀번호를 입력하세요", true); return; }
+        busy(true); showMsg("로그인 중…");
+        Sync.signIn(email.value.trim(), pw.value)
+          .then(afterLogin)
+          .catch(function (e) { busy(false); showMsg("로그인 실패: " + e.message, true); });
+      });
+      joinBtn.addEventListener("click", function () {
+        if (!email.value || pw.value.length < 6) { showMsg("이메일과 6자 이상 비밀번호를 입력하세요", true); return; }
+        busy(true); showMsg("가입 중…");
+        Sync.signUp(email.value.trim(), pw.value)
+          .then(function (r) {
+            if (r.needConfirm) { busy(false); showMsg("확인 메일을 보냈습니다. 메일의 링크를 누른 뒤 로그인하세요."); }
+            else afterLogin();
+          })
+          .catch(function (e) { busy(false); showMsg("가입 실패: " + e.message, true); });
+      });
+      pw.addEventListener("keydown", function (e) { if (e.key === "Enter") loginBtn.click(); });
+
+      form.appendChild(email); form.appendChild(pw);
+      btnRow.appendChild(loginBtn); btnRow.appendChild(joinBtn);
+      form.appendChild(btnRow); form.appendChild(msg);
+      card.appendChild(form);
+    }
+
+    paint();
+    Sync.onChange(function () {
+      // 화면에 계정 카드가 남아 있을 때만 갱신
+      if (document.body.contains(card)) paint();
+    });
+    return wrap;
   }
 
   function notFound() {
@@ -1127,6 +1263,6 @@
     flashHome: flashHome, flashDeck: flashDeck,
     quizHome: quizHome, quizRun: quizRun, aiQuiz: aiQuiz,
     essayHome: essayHome, essaySubject: essaySubject, essayDetail: essayDetail,
-    search: search, review: review, notFound: notFound
+    search: search, review: review, account: account, notFound: notFound
   };
 })();
